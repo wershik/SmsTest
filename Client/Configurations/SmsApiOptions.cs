@@ -38,5 +38,15 @@ namespace Client.Configurations
         /// для локального тестирования
         /// </summary>
         public bool UseFake { get; set; } = false;
+
+        /// <summary>
+        /// 
+        /// </summary>
+        public bool UseGrpc { get; set; } = false;
+
+        /// <summary>
+        /// gRPC адрес
+        /// </summary>
+        public string GrpcAddress { get; set; } = string.Empty;
     }
 }
