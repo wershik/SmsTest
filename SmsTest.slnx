@@ -1,7 +1,7 @@
 <Solution>
   <Folder Name="/Apps/">
     <Project Path="ConsoleApp/ConsoleApp.csproj" />
-    <Project Path="WpfApp/WpfApp.csproj" />
+    <Project Path="EnvVars.WpfApp/EnvVars.WpfApp.csproj" Id="28b2a709-f18e-4ccd-bd65-15096bfe76c6" />
   </Folder>
   <Folder Name="/Libs/">
     <Project Path="Client/Client.csproj" />
