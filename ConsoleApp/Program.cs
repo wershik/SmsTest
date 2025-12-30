@@ -22,7 +22,8 @@ var host = Host.CreateDefaultBuilder(args)
             builder.AddConsole();
         });
 
-        services.AddSmsHttpClient(configuration);
+        //services.AddSmsHttpClient(configuration);
+        services.AddSmsApiClient(configuration);
 
         /// TODO: Репозиторий меню Postgre
         services.AddMenuRepository();

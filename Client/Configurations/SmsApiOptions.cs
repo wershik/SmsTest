@@ -27,5 +27,16 @@ namespace Client.Configurations
         /// Таймаут запросов в секундах.
         /// </summary>
         public int TimeoutSeconds { get; set; } = 5;
+
+        /// <summary>
+        /// Относительный путь общего endpoint'а
+        /// </summary>
+        public string EndpointPath { get; set; } = "/";
+
+        /// <summary>
+        /// Если true — вместо реального HTTP-клиента будет использоваться фейковая реализация
+        /// для локального тестирования
+        /// </summary>
+        public bool UseFake { get; set; } = false;
     }
 }

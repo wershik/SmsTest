@@ -1,7 +1,9 @@
 ﻿using Client.Abstractions;
 using Client.Configurations;
+using Client.Https.Contracts;
 using Domain.Models;
 using Domain.Results;
+using Microsoft.Extensions.Options;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,10 +24,10 @@ namespace Client.Https
         private readonly HttpClient _httpClient;
         private readonly SmsApiOptions _options;
 
-        public HttpSmsApiClient(HttpClient httpClient, SmsApiOptions options)
+        public HttpSmsApiClient(HttpClient httpClient, IOptions<SmsApiOptions> options)
         {
             _httpClient = httpClient;
-            _options = options ?? throw new ArgumentNullException(nameof(options));
+            _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
             if (!string.IsNullOrWhiteSpace(_options.BaseUrl))
             {
@@ -61,11 +63,24 @@ namespace Client.Https
             bool withPrice,
             CancellationToken cancellationToken = default)
         {
-            /// TODO: replace path and request body with real ones
+            var requestPayload = new SmsRequest<GetMenuCommandParameters>
+            {
+                Command = "GetMenu",
+                CommandParameters = new GetMenuCommandParameters
+                {
+                    WithPrice = withPrice
+                }
+            };
+
+            var json = JsonSerializer.Serialize(requestPayload, JsonOptions);
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
             using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                $"menu?withPrice={withPrice.ToString().ToLowerInvariant()}");
+                HttpMethod.Post,
+                GetEndpointPath())
+            {
+                Content = content
+            };
 
             using var response = await _httpClient.SendAsync(request, cancellationToken);
 
@@ -80,38 +95,106 @@ namespace Client.Https
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
 
-            // Assume that the server returns JSON, which is mapped to GetMenuResult
-
-            var result = await JsonSerializer.DeserializeAsync<GetMenuResult>(
-                stream,
-                JsonOptions,
-                cancellationToken);
-
-            if (result is null)
+            SmsResponse<GetMenuResponseData>? apiResponse;
+            try
+            {
+                apiResponse = await JsonSerializer.DeserializeAsync<SmsResponse<GetMenuResponseData>>(
+                    stream,
+                    JsonOptions,
+                    cancellationToken);
+            }
+            catch (JsonException ex)
             {
                 return new GetMenuResult
                 {
                     Success = false,
-                    ErrorMessage = "Не удалось разобрать ответ сервера при получении меню"
+                    ErrorMessage = $"Ошибка парсинга ответа сервера при получении меню: {ex.Message}"
                 };
             }
 
-            return result;
+            if (apiResponse is null)
+            {
+                return new GetMenuResult
+                {
+                    Success = false,
+                    ErrorMessage = "Пустой ответ сервера при получении меню"
+                };
+            }
+
+            if (!apiResponse.Success)
+            {
+                return new GetMenuResult
+                {
+                    Success = false,
+                    ErrorMessage = apiResponse.ErrorMessage ?? "Сервер вернул ошибку при получении меню"
+                };
+            }
+
+            if (apiResponse.Data is null)
+            {
+                return new GetMenuResult
+                {
+                    Success = false,
+                    ErrorMessage = "Сервер вернул успешный ответ без данных меню"
+                };
+            }
+
+            var items = apiResponse.Data.MenuItems
+                .Select(MapMenuItem)
+                .ToList();
+
+            return new GetMenuResult
+            {
+                Success = true,
+                Items = items
+            };
         }
+
+
+        private static MenuItem MapMenuItem(MenuItemDto dto) => new()
+        {
+            Id = dto.Id,
+            Article = dto.Article,
+            Name = dto.Name,
+            Price = dto.Price,
+            IsWeighted = dto.IsWeighted,
+            FullPath = dto.FullPath,
+            Barcodes = dto.Barcodes.ToList()
+        };
 
         public async Task<SendOrderResult> SendOrderAsync(
             Order order,
             CancellationToken cancellationToken = default)
         {
-            // TODO: Replace path and JSON format with exact schema from the spec
+            var parameters = new SendOrderCommandParameters
+            {
+                OrderId = order.Id,
+                Items = order.Items
+                    .Select(i => new SendOrderItemDto
+                    {
+                        Id = i.Id,
+                        Quantity = i.Quantity
+                    })
+                    .ToList()
+            };
 
-            var json = JsonSerializer.Serialize(order, JsonOptions);
+            var requestPayload = new SmsRequest<SendOrderCommandParameters>
+            {
+                Command = "SendOrder",
+                CommandParameters = parameters
+            };
+
+            var json = JsonSerializer.Serialize(requestPayload, JsonOptions);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            using var response = await _httpClient.PostAsync(
-                "order",
-                content,
-                cancellationToken);
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                GetEndpointPath())
+            {
+                Content = content
+            };
+
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -124,21 +207,56 @@ namespace Client.Https
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
 
-            var result = await JsonSerializer.DeserializeAsync<SendOrderResult>(
-                stream,
-                JsonOptions,
-                cancellationToken);
-
-            if (result is null)
+            SmsResponse<object?>? apiResponse;
+            try
+            {
+                apiResponse = await JsonSerializer.DeserializeAsync<SmsResponse<object?>>(
+                    stream,
+                    JsonOptions,
+                    cancellationToken);
+            }
+            catch (JsonException ex)
             {
                 return new SendOrderResult
                 {
                     Success = false,
-                    ErrorMessage = "Не удалось разобрать ответ сервера при отправке заказа"
+                    ErrorMessage = $"Ошибка парсинга ответа сервера при отправке заказа: {ex.Message}"
                 };
             }
 
-            return result;
+            if (apiResponse is null)
+            {
+                return new SendOrderResult
+                {
+                    Success = false,
+                    ErrorMessage = "Пустой ответ сервера при отправке заказа"
+                };
+            }
+
+            if (!apiResponse.Success)
+            {
+                return new SendOrderResult
+                {
+                    Success = false,
+                    ErrorMessage = apiResponse.ErrorMessage ?? "Сервер вернул ошибку при отправке заказа"
+                };
+            }
+
+            return new SendOrderResult
+            {
+                Success = true
+            };
+        }
+
+        private string GetEndpointPath()
+        {
+            // нормализуем
+            var path = _options.EndpointPath?.Trim() ?? "/";
+
+            if (string.IsNullOrEmpty(path))
+                return "/";
+
+            return path;
         }
     }
 }

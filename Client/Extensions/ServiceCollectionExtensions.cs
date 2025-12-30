@@ -3,24 +3,36 @@ using Client.Configurations;
 using Client.Https;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Client.Fake;
 
 namespace Client.Extensions
 {
     public static class ServiceCollectionExtensions
     {
         /// <summary>
-        /// Register HTTP client for working with SMS API and associates it with ISmsApiClient
+        /// Регистрирует ISmsApiClient.
+        /// Если SmsApi:UseFake = true, используется фейковая реализация для тестов.
+        /// Иначе используется HTTP-клиент.
         /// </summary>
-        public static IServiceCollection AddSmsHttpClient(
+        public static IServiceCollection AddSmsApiClient(
             this IServiceCollection services,
             IConfiguration configuration)
         {
-            var options = new SmsApiOptions();
-            configuration.GetSection("SmsApi").Bind(options);
+            var section = configuration.GetSection("SmsApi");
 
-            services.AddSingleton(options);
+            // стандартный options pattern
+            services.Configure<SmsApiOptions>(section);
 
-            services.AddHttpClient<ISmsApiClient, HttpSmsApiClient>();
+            var useFake = section.GetValue<bool>("UseFake");
+
+            if (useFake)
+            {
+                services.AddSingleton<ISmsApiClient, FakeSmsApiClient>();
+            }
+            else
+            {
+                services.AddHttpClient<ISmsApiClient, HttpSmsApiClient>();
+            }
 
             return services;
         }
